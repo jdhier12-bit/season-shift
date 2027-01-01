@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { World, HALF, PLAY_HALF, dirVec, rightVec } from './world.js?v=7';
 import { createPanda } from './panda.js?v=7';
-import { AudioEngine } from './audio.js?v=12';
+import { AudioEngine } from './audio.js?v=14';
 import { SEASONS, SEASON_NAMES } from './seasons.js';
 import { makeBlobTexture } from './textures.js';
 import { Profile, POWERUPS, CLOTHES, SLOTS, MAX_LEVEL } from './shop.js?v=7';
@@ -188,7 +188,7 @@ function inputSlide() {
 addEventListener('keydown', (e) => {
   audio.unlock();
   const k = e.key;
-  if (splashOpen) { audio.unlock(); skipSplash(); return; }
+  if (splashOpen) { onSplashTap(); return; }
   if (settingsOpen) {
     if (k === 'Escape') closeSettings();
     return;
@@ -259,7 +259,8 @@ function setScreen(id) {
 }
 
 function startRun() {
-  if (splashOpen || settingsOpen || shopOpen) return;
+  if (settingsOpen || shopOpen) return;
+  if (splashOpen && splashPhase !== 'starting') return;
   audio.unlock();
   audio.click();
   if (isTouch) requestTilt(); // iOS: must be called from the tap
@@ -789,7 +790,7 @@ musicBtn.onclick = () => { audio.unlock(); audio.setMusicEnabled(!audio.musicOn)
 sfxBtn.onclick = () => { audio.unlock(); audio.setSfxEnabled(!audio.sfxOn); audio.click(); paintAudioToggles(); };
 paintAudioToggles();
 if (/[?&]debug\b/.test(location.search)) window.__ss = {
-  audio, P, PU, profile, world, panda, outfit, camera, activatePower, openShop, closeShop, openSettings, closeSettings, startRun, crash, pause, resume, skipSplash,
+  audio, P, PU, profile, world, panda, outfit, camera, activatePower, openShop, closeShop, openSettings, closeSettings, startRun, crash, pause, resume, onSplashTap,
   get state() { return state; }, get shopOpen() { return shopOpen; }, get settingsOpen() { return settingsOpen; }, get splashOpen() { return splashOpen; }, get splashPhase() { return splashPhase; },
 };
 paintSound();
@@ -961,19 +962,22 @@ function toast2(msg) {
 const SPLASH_SRC = 'assets/splash.jpg?v=12';
 let splashOpen = false;
 let splashHold = 0;
-let splashPhase = 'idle'; // idle | trying | speaking | silent
-function skipSplash() {
-  if (!splashOpen) return;
+let splashPhase = 'idle'; // idle | waiting | speaking | starting
+function hideSplash() {
   splashOpen = false;
-  splashPhase = 'done';
   clearTimeout(splashHold);
-  audio.stopIntroVoice();
   const el = $('splash');
   if (!el) return;
   el.classList.add('out');
   el.classList.remove('in');
   document.body.classList.remove('splashing');
   setTimeout(() => { if (el.parentNode) el.remove(); }, 420);
+}
+function finishIntro() {
+  if (splashPhase === 'starting' || splashPhase === 'done') return;
+  splashPhase = 'starting';
+  hideSplash();
+  startRun();
 }
 function ensureSplashEl() {
   let el = $('splash');
@@ -983,40 +987,49 @@ function ensureSplashEl() {
   el.className = 'splash';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', 'Couch Potato');
-  el.innerHTML = `<div class="splash-inner"><img alt="Couch Potato" src="${SPLASH_SRC}"></div>`;
+  el.innerHTML = `<div class="splash-inner"><img alt="Couch Potato" src="${SPLASH_SRC}"><p class="splash-hint">Tap to play</p></div>`;
   document.body.appendChild(el);
   return el;
 }
-async function beginIntroVoice() {
-  if (!splashOpen) return;
-  splashPhase = 'trying';
-  const duration = await audio.playIntroVoice();
-  if (!splashOpen) return;
-  clearTimeout(splashHold);
-  if (duration > 0) {
-    splashPhase = 'speaking';
-    splashHold = setTimeout(skipSplash, duration * 1000 + 500);
-  } else {
-    splashPhase = 'silent';
-    splashHold = setTimeout(skipSplash, 2000);
-  }
+function onSplashTap() {
+  if (!splashOpen || splashPhase !== 'waiting') return;
+  splashPhase = 'speaking';
+  // These calls stay synchronous so iOS treats them as part of the tap.
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* ignore */ }
+  audio.unlock();
+  if (isTouch) requestTilt();
+  const playPromise = audio.playIntroFromGesture();
+  const el = audio.introEl;
+  const armHold = () => {
+    const dur = el && Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 1.65;
+    clearTimeout(splashHold);
+    splashHold = setTimeout(finishIntro, dur * 1000 + 400);
+  };
+  if (el) el.onended = () => { clearTimeout(splashHold); splashHold = setTimeout(finishIntro, 400); };
+  if (playPromise && playPromise.then) playPromise.then(armHold).catch(() => {
+    clearTimeout(splashHold);
+    splashHold = setTimeout(finishIntro, 400);
+  });
+  else armHold();
+  const hint = $('splash') && $('splash').querySelector('.splash-hint');
+  if (hint) hint.style.visibility = 'hidden';
 }
 function startSplash() {
   splashOpen = true;
-  splashPhase = 'trying';
+  splashPhase = 'waiting';
   document.body.classList.add('splashing');
   const el = ensureSplashEl();
   el.classList.remove('out');
   const img = el.querySelector('img');
-  const begin = () => {
-    requestAnimationFrame(() => el.classList.add('in'));
-    beginIntroVoice();
-  };
+  const begin = () => requestAnimationFrame(() => el.classList.add('in'));
   if (img.complete && img.naturalWidth) begin();
   else { img.addEventListener('load', begin, { once: true }); img.addEventListener('error', begin, { once: true }); }
   if (!el.dataset.bound) {
     el.dataset.bound = '1';
-    el.addEventListener('pointerup', () => { audio.unlock(); skipSplash(); });
+    // touchend/pointerup/click all count; the first one wins because phase leaves "waiting".
+    el.addEventListener('pointerup', () => onSplashTap());
+    el.addEventListener('touchend', () => onSplashTap(), { passive: true });
+    el.addEventListener('click', () => onSplashTap());
   }
 }
 addEventListener('pageshow', (e) => { if (e.persisted) startSplash(); });

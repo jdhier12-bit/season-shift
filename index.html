@@ -12,16 +12,16 @@
   <meta name="apple-mobile-web-app-title" content="Season Shift" />
   <meta name="application-name" content="Season Shift" />
   <meta name="format-detection" content="telephone=no" />
-  <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest?v=13" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=13" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=13" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=13" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" as="image" href="assets/splash.jpg?v=12" />
-  <link rel="preload" as="audio" href="assets/intro-voice.mp3?v=12" />
-  <link rel="stylesheet" href="css/style.css?v=12" />
+  <link rel="preload" as="audio" href="assets/intro-voice.mp3?v=14" />
+  <link rel="stylesheet" href="css/style.css?v=14" />
   <script type="importmap">
     { "imports": { "three": "./js/vendor/three.min.js", "three/addons/BufferGeometryUtils.js": "./js/vendor/BufferGeometryUtils.js" } }
   </script>
@@ -30,6 +30,7 @@
   <div id="splash" class="splash" role="dialog" aria-label="Couch Potato">
     <div class="splash-inner">
       <img src="assets/splash.jpg?v=12" alt="Couch Potato" />
+      <p class="splash-hint">Tap to play</p>
     </div>
   </div>
   <canvas id="game"></canvas>
@@ -154,6 +155,6 @@
 
   <div id="loading" class="loading">Loading…</div>
 
-  <script type="module" src="js/main.js?v=12"></script>
+  <script type="module" src="js/main.js?v=14"></script>
 </body>
 </html>
