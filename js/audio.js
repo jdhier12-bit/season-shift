@@ -27,8 +27,10 @@ const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
 
-// Slider defaults: SFX at 50% of the original synthesized loudness, music at the current mix.
-const SFX_VOL_DEFAULT = 50;
+// Slider defaults: SFX at 25% of the original synthesized loudness, music at the current mix.
+// ss_sfx_vol2 replaces ss_sfx_vol so an older saved 50% does not stick after this default change.
+const SFX_VOL_DEFAULT = 25;
+const SFX_VOL_KEY = 'ss_sfx_vol2';
 const MUSIC_VOL_DEFAULT = 100;
 const clampVol = (n, fallback) => {
   const v = Number(n);
@@ -56,7 +58,8 @@ export class AudioEngine {
     this.enabled = lsGet('ss_sound') !== 'off'; // master (home mute button)
     this.musicOn = lsGet('ss_music') !== 'off';
     this.sfxOn = lsGet('ss_sfx') !== 'off';
-    this.sfxVol = lsVol('ss_sfx_vol', SFX_VOL_DEFAULT); // 0–100 of original SFX loudness
+    this.sfxVol = lsVol(SFX_VOL_KEY, SFX_VOL_DEFAULT); // 0–100 of original SFX loudness
+    if (lsGet(SFX_VOL_KEY) == null) lsSet(SFX_VOL_KEY, String(this.sfxVol));
     this.musicVol = lsVol('ss_music_vol', MUSIC_VOL_DEFAULT); // 0–100 of current music mix
     this.mode = 'menu';
     this.season = 0;
@@ -123,11 +126,11 @@ export class AudioEngine {
     this.master.gain.value = this.enabled ? 1 : 0;
     this.master.connect(c.destination);
     this.comp.connect(this.master);
-    // SFX: synthesized, through the compressor. Gain is the settings slider (50% = half original).
+    // SFX: synthesized, through the compressor. Gain is the settings slider (25% = quarter original).
     this.sfx = c.createGain();
     this.sfx.gain.value = this.sfxVol / 100;
     this.sfx.connect(this.comp);
-    // Intro voice: full level at the default 50% SFX setting, scales down below that.
+    // Intro voice: full level at the default 25% SFX setting, scales down below that.
     this.introGain = c.createGain();
     this.introGain.gain.value = this._introLevel();
     this.introGain.connect(this.master);
@@ -295,15 +298,15 @@ export class AudioEngine {
 
   setSfxVolume(pct) {
     this.sfxVol = clampVol(pct, this.sfxVol);
-    lsSet('ss_sfx_vol', String(this.sfxVol));
+    lsSet(SFX_VOL_KEY, String(this.sfxVol));
     if (this.sfx) this.sfx.gain.setTargetAtTime(this.sfxVol / 100, this.ctx.currentTime, 0.03);
     if (this.introGain) this.introGain.gain.setTargetAtTime(this._introLevel(), this.ctx.currentTime, 0.03);
   }
 
-  /** Full gain once SFX is at the 50% default or louder; quieter settings scale the voice down. */
+  /** Full gain once SFX is at the 25% default or louder; quieter settings scale the voice down. */
   _introLevel() {
     if (!this.enabled) return 0;
-    return this.sfxVol >= 50 ? 1 : this.sfxVol / 50;
+    return this.sfxVol >= 25 ? 1 : this.sfxVol / 25;
   }
 
   async _introBuf() {
