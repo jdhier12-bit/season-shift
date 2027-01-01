@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { World, HALF, PLAY_HALF, dirVec, rightVec } from './world.js?v=7';
+import { World, HALF, PLAY_HALF, dirVec, rightVec } from './world.js?v=16';
 import { createPanda } from './panda.js?v=7';
 import { AudioEngine } from './audio.js?v=15';
 import { SEASONS, SEASON_NAMES } from './seasons.js';
