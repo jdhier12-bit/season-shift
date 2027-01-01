@@ -27,6 +27,20 @@ const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
 
+// Slider defaults: SFX at 50% of the original synthesized loudness, music at the current mix.
+const SFX_VOL_DEFAULT = 50;
+const MUSIC_VOL_DEFAULT = 100;
+const clampVol = (n, fallback) => {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(v)));
+};
+const lsVol = (k, fallback) => {
+  const raw = lsGet(k);
+  if (raw == null || raw === '') return fallback;
+  return clampVol(raw, fallback);
+};
+
 function pickFormat() {
   // Ogg Vorbis decodes gaplessly everywhere it's supported; Safari/iOS gets MP3 (+ priming detection).
   try {
@@ -42,6 +56,8 @@ export class AudioEngine {
     this.enabled = lsGet('ss_sound') !== 'off'; // master (home mute button)
     this.musicOn = lsGet('ss_music') !== 'off';
     this.sfxOn = lsGet('ss_sfx') !== 'off';
+    this.sfxVol = lsVol('ss_sfx_vol', SFX_VOL_DEFAULT); // 0–100 of original SFX loudness
+    this.musicVol = lsVol('ss_music_vol', MUSIC_VOL_DEFAULT); // 0–100 of current music mix
     this.mode = 'menu';
     this.season = 0;
     this.transpose = 2; // season chime is played in D to match the music
@@ -97,9 +113,9 @@ export class AudioEngine {
     this.master.gain.value = this.enabled ? 1 : 0;
     this.master.connect(c.destination);
     this.comp.connect(this.master);
-    // SFX: synthesized, loud, through the compressor
+    // SFX: synthesized, through the compressor. Gain is the settings slider (50% = half original).
     this.sfx = c.createGain();
-    this.sfx.gain.value = 1.0;
+    this.sfx.gain.value = this.sfxVol / 100;
     this.sfx.connect(this.comp);
     // Music: tracks -> mix -> tone (lowpass + high shelf, opens with speed) -> mode vol -> duck -> user toggle -> master
     this.musicMix = c.createGain();
@@ -115,7 +131,7 @@ export class AudioEngine {
     this.music.gain.value = MUSIC_VOL.menu;
     this.duckGain = c.createGain();
     this.musicUser = c.createGain();
-    this.musicUser.gain.value = this.musicOn ? 1 : 0;
+    this.musicUser.gain.value = this.musicOn ? this.musicVol / 100 : 0;
     this.musicMix.connect(this.musicLP).connect(this.musicShelf).connect(this.music)
       .connect(this.duckGain).connect(this.musicUser).connect(this.master);
     // shared noise buffer
@@ -255,12 +271,24 @@ export class AudioEngine {
   setMusicEnabled(on) {
     this.musicOn = on;
     lsSet('ss_music', on ? 'on' : 'off');
-    if (this.musicUser) this.musicUser.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.08);
+    if (this.musicUser) this.musicUser.gain.setTargetAtTime(on ? this.musicVol / 100 : 0, this.ctx.currentTime, 0.08);
   }
 
   setSfxEnabled(on) {
     this.sfxOn = on;
     lsSet('ss_sfx', on ? 'on' : 'off');
+  }
+
+  setSfxVolume(pct) {
+    this.sfxVol = clampVol(pct, this.sfxVol);
+    lsSet('ss_sfx_vol', String(this.sfxVol));
+    if (this.sfx) this.sfx.gain.setTargetAtTime(this.sfxVol / 100, this.ctx.currentTime, 0.03);
+  }
+
+  setMusicVolume(pct) {
+    this.musicVol = clampVol(pct, this.musicVol);
+    lsSet('ss_music_vol', String(this.musicVol));
+    if (this.musicUser) this.musicUser.gain.setTargetAtTime(this.musicOn ? this.musicVol / 100 : 0, this.ctx.currentTime, 0.04);
   }
 
   setMode(mode) {

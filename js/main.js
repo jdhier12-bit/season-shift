@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { World, HALF, PLAY_HALF, dirVec, rightVec } from './world.js?v=7';
 import { createPanda } from './panda.js?v=7';
-import { AudioEngine } from './audio.js?v=7';
+import { AudioEngine } from './audio.js?v=10';
 import { SEASONS, SEASON_NAMES } from './seasons.js';
 import { makeBlobTexture } from './textures.js';
 import { Profile, POWERUPS, CLOTHES, SLOTS, MAX_LEVEL } from './shop.js?v=7';
@@ -188,6 +188,11 @@ function inputSlide() {
 addEventListener('keydown', (e) => {
   audio.unlock();
   const k = e.key;
+  if (splashOpen) { skipSplash(); return; }
+  if (settingsOpen) {
+    if (k === 'Escape') closeSettings();
+    return;
+  }
   if (shopOpen) { if (k === 'Escape') closeShop(); return; }
   if (state === 'revive') {
     if (k === 'Enter' || k === ' ') doRevive();
@@ -240,7 +245,10 @@ addEventListener('pointermove', (e) => {
 const endSwipe = (e) => { if (swipe && e.pointerId === swipe.id) swipe = null; };
 addEventListener('pointerup', endSwipe);
 addEventListener('pointercancel', endSwipe);
-document.addEventListener('touchmove', (e) => { if (state !== 'home') e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', (e) => {
+  if (settingsOpen) return;
+  if (state !== 'home') e.preventDefault();
+}, { passive: false });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 // first gesture anywhere starts the music (browsers block audio until then)
 for (const ev of ['touchend', 'click', 'pointerup']) addEventListener(ev, () => audio.unlock(), { passive: true });
@@ -251,6 +259,7 @@ function setScreen(id) {
 }
 
 function startRun() {
+  if (splashOpen || settingsOpen || shopOpen) return;
   audio.unlock();
   audio.click();
   if (isTouch) requestTilt(); // iOS: must be called from the tap
@@ -284,13 +293,14 @@ function pause() {
   setScreen('pause');
 }
 function resume() {
-  if (state !== 'paused') return;
+  if (state !== 'paused' || settingsOpen) return;
   state = 'playing';
   audio.setMode('game');
   setScreen('hud');
   clock.getDelta();
 }
 function goHome() {
+  if (settingsOpen) closeSettings();
   state = 'home';
   hideStartBoosts();
   audio.setMode('menu');
@@ -756,9 +766,11 @@ $('playBtn').onclick = startRun;
 $('againBtn').onclick = startRun;
 $('pauseBtn').onclick = (e) => { e.stopPropagation(); audio.click(); pause(); };
 $('resumeBtn').onclick = () => { audio.click(); resume(); };
+$('pauseSettingsBtn').onclick = (e) => { e.stopPropagation(); audio.unlock(); audio.click(); openSettings(); };
 $('pauseHomeBtn').onclick = () => { audio.click(); goHome(); };
 $('overHomeBtn').onclick = () => { audio.click(); goHome(); };
 $('overShopBtn').onclick = () => { audio.click(); goHome(); openShop(); };
+$('settingsBtn').onclick = (e) => { e.stopPropagation(); audio.unlock(); audio.click(); openSettings(); };
 $('shopBtn').onclick = (e) => { e.stopPropagation(); audio.unlock(); audio.click(); openShop(); };
 $('shopBtn2').onclick = (e) => { e.stopPropagation(); audio.unlock(); audio.click(); openShop(); };
 $('shopClose').onclick = () => { audio.click(); closeShop(); };
@@ -777,8 +789,8 @@ musicBtn.onclick = () => { audio.unlock(); audio.setMusicEnabled(!audio.musicOn)
 sfxBtn.onclick = () => { audio.unlock(); audio.setSfxEnabled(!audio.sfxOn); audio.click(); paintAudioToggles(); };
 paintAudioToggles();
 if (/[?&]debug\b/.test(location.search)) window.__ss = {
-  audio, P, PU, profile, world, panda, outfit, camera, activatePower, openShop, closeShop, startRun, crash,
-  get state() { return state; }, get shopOpen() { return shopOpen; },
+  audio, P, PU, profile, world, panda, outfit, camera, activatePower, openShop, closeShop, openSettings, closeSettings, startRun, crash, pause, resume, skipSplash,
+  get state() { return state; }, get shopOpen() { return shopOpen; }, get settingsOpen() { return settingsOpen; }, get splashOpen() { return splashOpen; },
 };
 paintSound();
 
@@ -794,12 +806,61 @@ function refreshHome() {
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
+// ------------------------------------------------------------------ settings
+let settingsOpen = false;
+const sfxVolEl = $('sfxVol');
+const musicVolEl = $('musicVol');
+let sfxPreviewAt = 0;
+function paintSettings() {
+  sfxVolEl.value = String(audio.sfxVol);
+  musicVolEl.value = String(audio.musicVol);
+  $('sfxVolVal').textContent = audio.sfxVol + '%';
+  $('musicVolVal').textContent = audio.musicVol + '%';
+  sfxVolEl.setAttribute('aria-valuenow', String(audio.sfxVol));
+  musicVolEl.setAttribute('aria-valuenow', String(audio.musicVol));
+}
+function previewSfx() {
+  const now = performance.now();
+  if (now - sfxPreviewAt < 140) return;
+  sfxPreviewAt = now;
+  audio.click();
+}
+function openSettings() {
+  if (shopOpen) return;
+  if (state !== 'home' && state !== 'paused') return;
+  settingsOpen = true;
+  paintSettings();
+  $('settings').classList.add('active');
+}
+function closeSettings() {
+  if (!settingsOpen) return;
+  settingsOpen = false;
+  $('settings').classList.remove('active');
+}
+$('settingsClose').onclick = (e) => { e.stopPropagation(); audio.click(); closeSettings(); };
+$('settings').addEventListener('click', (e) => { if (e.target === $('settings')) closeSettings(); });
+$('settings').querySelector('.panel').addEventListener('click', (e) => e.stopPropagation());
+$('settings').querySelector('.panel').addEventListener('pointerdown', (e) => e.stopPropagation());
+sfxVolEl.addEventListener('input', () => {
+  audio.unlock();
+  audio.setSfxVolume(sfxVolEl.value);
+  paintSettings();
+  previewSfx();
+});
+musicVolEl.addEventListener('input', () => {
+  audio.unlock();
+  audio.setMusicVolume(musicVolEl.value);
+  paintSettings();
+});
+sfxVolEl.addEventListener('change', () => { audio.unlock(); previewSfx(); });
+paintSettings();
+
 // ------------------------------------------------------------------ shop
 let shopOpen = false;
 let shopTab = 'powerups';
 let thumbs = null;
 function openShop() {
-  if (state !== 'home') return;
+  if (state !== 'home' || settingsOpen) return;
   shopOpen = true;
   $('shop').classList.add('active');
   $('home').classList.add('shopping');
@@ -895,6 +956,60 @@ function toast2(msg) {
   toast2Timer = setTimeout(() => t.classList.remove('show'), 1800);
 }
 
+// ------------------------------------------------------------------ studio splash
+// Plays on every open/launch, including the iPhone home-screen PWA. Never stored.
+const SPLASH_SRC = 'assets/splash.jpg?v=10';
+let splashOpen = false;
+let splashHold = 0;
+function skipSplash() {
+  if (!splashOpen) return;
+  splashOpen = false;
+  clearTimeout(splashHold);
+  const el = $('splash');
+  if (!el) return;
+  el.classList.add('out');
+  el.classList.remove('in');
+  document.body.classList.remove('splashing');
+  setTimeout(() => { if (el.parentNode) el.remove(); }, 420);
+}
+function ensureSplashEl() {
+  let el = $('splash');
+  if (el) return el;
+  el = document.createElement('div');
+  el.id = 'splash';
+  el.className = 'splash';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', 'Couch Potato Games');
+  const img = document.createElement('img');
+  img.alt = 'Couch Potato Games';
+  img.src = SPLASH_SRC;
+  el.appendChild(img);
+  document.body.appendChild(el);
+  return el;
+}
+function startSplash() {
+  splashOpen = true;
+  document.body.classList.add('splashing');
+  const el = ensureSplashEl();
+  el.classList.remove('out');
+  const img = el.querySelector('img');
+  const begin = () => {
+    requestAnimationFrame(() => el.classList.add('in'));
+    clearTimeout(splashHold);
+    splashHold = setTimeout(skipSplash, 2400); // ~0.4s fade in + 2s hold
+  };
+  if (img.complete && img.naturalWidth) begin();
+  else { img.addEventListener('load', begin, { once: true }); img.addEventListener('error', skipSplash, { once: true }); }
+  if (!el.dataset.bound) {
+    el.dataset.bound = '1';
+    el.addEventListener('pointerup', () => {
+      audio.unlock(); // tap unlocks audio; later gestures still work
+      skipSplash();
+    });
+  }
+}
+addEventListener('pageshow', (e) => { if (e.persisted) startSplash(); });
+
 // ------------------------------------------------------------------ boot
 buildWorld(selectedSeason);
 resetPlayer();
@@ -902,3 +1017,4 @@ refreshHome();
 audio.unlock(); // starts immediately where autoplay is allowed; otherwise on first touch
 frame();
 requestAnimationFrame(() => $('loading').classList.add('hide'));
+startSplash();
