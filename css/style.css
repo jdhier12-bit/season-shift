@@ -286,3 +286,8 @@ body.splashing { background: #000; }
   display: block; width: min(35vw, 200px); height: auto; max-height: min(50dvh, 200px);
   object-fit: contain; pointer-events: none;
 }
+.splash-hint {
+  margin: 14px 0 0; font-size: 14px; font-weight: 600; letter-spacing: .06em;
+  color: rgba(255,255,255,.55); animation: splashPulse 1.6s ease-in-out infinite;
+}
+@keyframes splashPulse { 0%, 100% { opacity: .35; } 50% { opacity: .9; } }

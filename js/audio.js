@@ -69,14 +69,16 @@ export class AudioEngine {
     // start downloading right away (no AudioContext needed yet)
     this.raw = {};
     for (const key of Object.keys(TRACKS)) this.raw[key] = this._fetch(key);
-    this.introRaw = fetch('assets/intro-voice.mp3?v=12').then((r) => {
+    this.introRaw = fetch('assets/intro-voice.mp3?v=14').then((r) => {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.arrayBuffer();
     }).catch(() => null);
     this.introBuffer = null;
     this.introPlaying = false;
     this.introEl = null;
+    this.introPlayPromise = null;
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* ignore */ }
+    this._introElement();
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
       if (document.hidden) this.ctx.suspend().catch(() => {});
@@ -315,11 +317,49 @@ export class AudioEngine {
 
   _introElement() {
     if (this.introEl) return this.introEl;
-    const el = new Audio('assets/intro-voice.mp3?v=12');
+    const el = new Audio('assets/intro-voice.mp3?v=14');
     el.preload = 'auto';
     el.playsInline = true;
+    try { el.load(); } catch (e) { /* ignore */ }
     this.introEl = el;
     return el;
+  }
+
+  /** Call synchronously from a tap. Starts the HTML audio element immediately, with Web Audio as fallback. */
+  playIntroFromGesture() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* ignore */ }
+    this.unlock();
+    if (this.ctx && this.ctx.state !== 'running') {
+      try { this.ctx.resume(); } catch (e) { /* ignore */ }
+    }
+    const level = this._introLevel();
+    const el = this._introElement();
+    el.volume = Math.max(0, Math.min(1, level));
+    try { el.currentTime = 0; } catch (e) { /* ignore */ }
+    let playPromise = null;
+    try { playPromise = el.play(); } catch (e) { playPromise = Promise.reject(e); }
+    this.introPlayPromise = playPromise;
+    this.introPlaying = true;
+    if (playPromise && playPromise.then) {
+      playPromise.catch(() => { this._playIntroBuffer(level); });
+    }
+    // Warm the decoded buffer for the fallback without delaying the gesture play() call.
+    this._introBuf().catch(() => {});
+    return playPromise || Promise.resolve();
+  }
+
+  _playIntroBuffer(level) {
+    if (!this.ctx || !this.introBuffer || this.ctx.state !== 'running') return;
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.introBuffer;
+      this.introGain.gain.setValueAtTime(level, this.ctx.currentTime);
+      src.connect(this.introGain);
+      this.introSource = src;
+      src.onended = () => { this.introPlaying = false; this.introSource = null; };
+      src.start();
+      this.introPlaying = true;
+    } catch (e) { /* ignore */ }
   }
 
   stopIntroVoice() {
