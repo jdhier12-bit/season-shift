@@ -18,7 +18,10 @@ export const INNER = HALF - CURB; // inner face of the curbs
 export const PANDA_HALF_W = 0.3;
 export const PLAY_HALF = INNER - PANDA_HALF_W - 0.02; // how far the panda's centre may move sideways
 export const GROUND_Y = -1.0;
-export const SEG_PER_SEASON = 4;
+// First season stays about as long as the old 4-segment opening. Later seasons last at least
+// that many seconds, and about 40% longer once the run is at top speed.
+export const BASE_SEASON_SEC = 15.6;
+export const SEASON_STRETCH = 0.4;
 
 const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // N, E, S, W  (x, z)
 export const dirVec = (d) => DIRS[d];
@@ -287,11 +290,65 @@ export class World {
     this.layout = [];
     this.startSeason = startSeason;
     this.difficulty = 0;
+    this.seasonEnds = []; // path distances where the next season begins
     this.setAtmosphere(startSeason, true);
     this._ensureLayout(8);
   }
 
-  seasonOf(i) { return (this.startSeason + Math.floor(i / SEG_PER_SEASON)) % 4; }
+  /** Speed the run is predicted to have at path distance d, from the start-speed ramp. */
+  _speedAtDist(d) {
+    const v0 = 18;
+    const accel = this.accel || 0.62;
+    const max = this.maxSpeed || 46;
+    // distance covered while accelerating from v0 to the speed at d
+    let dist = 0, v = v0, t = 0;
+    const step = 0.05;
+    while (dist < d && t < 600) {
+      v = Math.min(max, v0 + accel * t);
+      dist += v * step;
+      t += step;
+    }
+    return Math.min(max, v0 + accel * t);
+  }
+
+  _seasonSeconds(speed) {
+    const max = this.maxSpeed || 46;
+    const k = Math.max(0, Math.min(1, (speed - 18) / (max - 18)));
+    return BASE_SEASON_SEC * (1 + SEASON_STRETCH * k);
+  }
+
+  /** Distance covered in `seconds` if the run is at `speed` and still accelerating. */
+  _distInSeconds(speed, seconds) {
+    const accel = this.accel || 0.62;
+    const max = this.maxSpeed || 46;
+    if (speed >= max) return max * seconds;
+    const tMax = (max - speed) / accel;
+    if (seconds <= tMax) return speed * seconds + 0.5 * accel * seconds * seconds;
+    const d1 = speed * tMax + 0.5 * accel * tMax * tMax;
+    return d1 + max * (seconds - tMax);
+  }
+
+  _ensureSeasonEnds(d) {
+    let start = this.seasonEnds.length ? this.seasonEnds[this.seasonEnds.length - 1] : 0;
+    while (!this.seasonEnds.length || this.seasonEnds[this.seasonEnds.length - 1] <= d) {
+      const speed = this.seasonEnds.length ? this._speedAtDist(start) : 18;
+      const end = start + this._distInSeconds(speed, this._seasonSeconds(speed));
+      this.seasonEnds.push(end);
+      start = end;
+    }
+  }
+
+  seasonAtDist(d) {
+    this._ensureSeasonEnds(d);
+    let n = 0;
+    while (n < this.seasonEnds.length && d >= this.seasonEnds[n]) n++;
+    return (this.startSeason + n) % 4;
+  }
+
+  seasonOf(i) {
+    const seg = this.layout[i];
+    return seg ? seg.season : this.seasonAtDist(0);
+  }
 
   /** Speed the player will be doing when reaching path distance d0 (predicted from the ramp). */
   _speedFor(d0) {
@@ -337,7 +394,7 @@ export class World {
       if (seg.dir === 0) seg.turn = Math.random() < 0.5 ? -1 : 1;
       else if (seg.dir === 1) seg.turn = -1;
       else seg.turn = 1;
-      seg.season = this.seasonOf(i);
+      seg.season = this.seasonAtDist(seg.d0);
       seg.yaw = yawOf(seg.dir);
       seg.s0 = i === 0 ? -45 : -HALF;
       this.layout.push(seg);
