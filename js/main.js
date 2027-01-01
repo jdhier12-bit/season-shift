@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { World, HALF, PLAY_HALF, dirVec, rightVec } from './world.js?v=7';
 import { createPanda } from './panda.js?v=7';
-import { AudioEngine } from './audio.js?v=10';
+import { AudioEngine } from './audio.js?v=12';
 import { SEASONS, SEASON_NAMES } from './seasons.js';
 import { makeBlobTexture } from './textures.js';
 import { Profile, POWERUPS, CLOTHES, SLOTS, MAX_LEVEL } from './shop.js?v=7';
@@ -188,7 +188,7 @@ function inputSlide() {
 addEventListener('keydown', (e) => {
   audio.unlock();
   const k = e.key;
-  if (splashOpen) { skipSplash(); return; }
+  if (splashOpen) { audio.unlock(); skipSplash(); return; }
   if (settingsOpen) {
     if (k === 'Escape') closeSettings();
     return;
@@ -790,7 +790,7 @@ sfxBtn.onclick = () => { audio.unlock(); audio.setSfxEnabled(!audio.sfxOn); audi
 paintAudioToggles();
 if (/[?&]debug\b/.test(location.search)) window.__ss = {
   audio, P, PU, profile, world, panda, outfit, camera, activatePower, openShop, closeShop, openSettings, closeSettings, startRun, crash, pause, resume, skipSplash,
-  get state() { return state; }, get shopOpen() { return shopOpen; }, get settingsOpen() { return settingsOpen; }, get splashOpen() { return splashOpen; },
+  get state() { return state; }, get shopOpen() { return shopOpen; }, get settingsOpen() { return settingsOpen; }, get splashOpen() { return splashOpen; }, get splashPhase() { return splashPhase; },
 };
 paintSound();
 
@@ -958,13 +958,16 @@ function toast2(msg) {
 
 // ------------------------------------------------------------------ studio splash
 // Plays on every open/launch, including the iPhone home-screen PWA. Never stored.
-const SPLASH_SRC = 'assets/splash.jpg?v=10';
+const SPLASH_SRC = 'assets/splash.jpg?v=12';
 let splashOpen = false;
 let splashHold = 0;
+let splashPhase = 'idle'; // idle | trying | speaking | silent
 function skipSplash() {
   if (!splashOpen) return;
   splashOpen = false;
+  splashPhase = 'done';
   clearTimeout(splashHold);
+  audio.stopIntroVoice();
   const el = $('splash');
   if (!el) return;
   el.classList.add('out');
@@ -979,33 +982,41 @@ function ensureSplashEl() {
   el.id = 'splash';
   el.className = 'splash';
   el.setAttribute('role', 'dialog');
-  el.setAttribute('aria-label', 'Couch Potato Games');
-  const img = document.createElement('img');
-  img.alt = 'Couch Potato Games';
-  img.src = SPLASH_SRC;
-  el.appendChild(img);
+  el.setAttribute('aria-label', 'Couch Potato');
+  el.innerHTML = `<div class="splash-inner"><img alt="Couch Potato" src="${SPLASH_SRC}"></div>`;
   document.body.appendChild(el);
   return el;
 }
+async function beginIntroVoice() {
+  if (!splashOpen) return;
+  splashPhase = 'trying';
+  const duration = await audio.playIntroVoice();
+  if (!splashOpen) return;
+  clearTimeout(splashHold);
+  if (duration > 0) {
+    splashPhase = 'speaking';
+    splashHold = setTimeout(skipSplash, duration * 1000 + 500);
+  } else {
+    splashPhase = 'silent';
+    splashHold = setTimeout(skipSplash, 2000);
+  }
+}
 function startSplash() {
   splashOpen = true;
+  splashPhase = 'trying';
   document.body.classList.add('splashing');
   const el = ensureSplashEl();
   el.classList.remove('out');
   const img = el.querySelector('img');
   const begin = () => {
     requestAnimationFrame(() => el.classList.add('in'));
-    clearTimeout(splashHold);
-    splashHold = setTimeout(skipSplash, 2400); // ~0.4s fade in + 2s hold
+    beginIntroVoice();
   };
   if (img.complete && img.naturalWidth) begin();
-  else { img.addEventListener('load', begin, { once: true }); img.addEventListener('error', skipSplash, { once: true }); }
+  else { img.addEventListener('load', begin, { once: true }); img.addEventListener('error', begin, { once: true }); }
   if (!el.dataset.bound) {
     el.dataset.bound = '1';
-    el.addEventListener('pointerup', () => {
-      audio.unlock(); // tap unlocks audio; later gestures still work
-      skipSplash();
-    });
+    el.addEventListener('pointerup', () => { audio.unlock(); skipSplash(); });
   }
 }
 addEventListener('pageshow', (e) => { if (e.persisted) startSplash(); });

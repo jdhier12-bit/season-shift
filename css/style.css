@@ -272,7 +272,7 @@ button { font-family: inherit; cursor: pointer; border: 0; color: inherit; }
   box-shadow: 0 3px 0 var(--accent-dark);
 }
 
-/* ---------- v10: studio splash ---------- */
+/* ---------- v12: studio splash ---------- */
 body.splashing { background: #000; }
 .splash {
   position: fixed; inset: 0; z-index: 30; background: #000;
@@ -281,7 +281,8 @@ body.splashing { background: #000; }
 }
 .splash.in { opacity: 1; }
 .splash.out { opacity: 0; }
+.splash-inner { display: flex; flex-direction: column; align-items: center; }
 .splash img {
-  display: block; width: min(55vw, 320px); height: auto; max-height: min(70dvh, 320px);
+  display: block; width: min(35vw, 200px); height: auto; max-height: min(50dvh, 200px);
   object-fit: contain; pointer-events: none;
 }
