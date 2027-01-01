@@ -19,15 +19,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="preload" as="image" href="assets/splash.jpg?v=10" />
-  <link rel="stylesheet" href="css/style.css?v=10" />
+  <link rel="preload" as="image" href="assets/splash.jpg?v=12" />
+  <link rel="preload" as="audio" href="assets/intro-voice.mp3?v=12" />
+  <link rel="stylesheet" href="css/style.css?v=12" />
   <script type="importmap">
     { "imports": { "three": "./js/vendor/three.min.js", "three/addons/BufferGeometryUtils.js": "./js/vendor/BufferGeometryUtils.js" } }
   </script>
 </head>
 <body class="splashing">
-  <div id="splash" class="splash" role="dialog" aria-label="Couch Potato Games">
-    <img src="assets/splash.jpg?v=10" alt="Couch Potato Games" />
+  <div id="splash" class="splash" role="dialog" aria-label="Couch Potato">
+    <div class="splash-inner">
+      <img src="assets/splash.jpg?v=12" alt="Couch Potato" />
+    </div>
   </div>
   <canvas id="game"></canvas>
 
@@ -151,6 +154,6 @@
 
   <div id="loading" class="loading">Loading…</div>
 
-  <script type="module" src="js/main.js?v=10"></script>
+  <script type="module" src="js/main.js?v=12"></script>
 </body>
 </html>

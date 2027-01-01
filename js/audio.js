@@ -69,6 +69,14 @@ export class AudioEngine {
     // start downloading right away (no AudioContext needed yet)
     this.raw = {};
     for (const key of Object.keys(TRACKS)) this.raw[key] = this._fetch(key);
+    this.introRaw = fetch('assets/intro-voice.mp3?v=12').then((r) => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.arrayBuffer();
+    }).catch(() => null);
+    this.introBuffer = null;
+    this.introPlaying = false;
+    this.introEl = null;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* ignore */ }
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
       if (document.hidden) this.ctx.suspend().catch(() => {});
@@ -117,6 +125,10 @@ export class AudioEngine {
     this.sfx = c.createGain();
     this.sfx.gain.value = this.sfxVol / 100;
     this.sfx.connect(this.comp);
+    // Intro voice: full level at the default 50% SFX setting, scales down below that.
+    this.introGain = c.createGain();
+    this.introGain.gain.value = this._introLevel();
+    this.introGain.connect(this.master);
     // Music: tracks -> mix -> tone (lowpass + high shelf, opens with speed) -> mode vol -> duck -> user toggle -> master
     this.musicMix = c.createGain();
     this.musicLP = c.createBiquadFilter();
@@ -283,6 +295,81 @@ export class AudioEngine {
     this.sfxVol = clampVol(pct, this.sfxVol);
     lsSet('ss_sfx_vol', String(this.sfxVol));
     if (this.sfx) this.sfx.gain.setTargetAtTime(this.sfxVol / 100, this.ctx.currentTime, 0.03);
+    if (this.introGain) this.introGain.gain.setTargetAtTime(this._introLevel(), this.ctx.currentTime, 0.03);
+  }
+
+  /** Full gain once SFX is at the 50% default or louder; quieter settings scale the voice down. */
+  _introLevel() {
+    if (!this.enabled) return 0;
+    return this.sfxVol >= 50 ? 1 : this.sfxVol / 50;
+  }
+
+  async _introBuf() {
+    if (this.introBuffer) return this.introBuffer;
+    if (!this.ctx) return null;
+    const ab = await this.introRaw;
+    if (!ab) return null;
+    this.introBuffer = await this._decode(ab.slice(0));
+    return this.introBuffer;
+  }
+
+  _introElement() {
+    if (this.introEl) return this.introEl;
+    const el = new Audio('assets/intro-voice.mp3?v=12');
+    el.preload = 'auto';
+    el.playsInline = true;
+    this.introEl = el;
+    return el;
+  }
+
+  stopIntroVoice() {
+    this.introPlaying = false;
+    if (this.introSource) {
+      try { this.introSource.stop(); } catch (e) { /* already stopped */ }
+      this.introSource = null;
+    }
+    if (this.introEl) {
+      try { this.introEl.pause(); this.introEl.currentTime = 0; } catch (e) { /* ignore */ }
+    }
+  }
+
+  /** Try Web Audio, then an HTMLAudioElement. Returns duration, or 0 if autoplay is blocked. */
+  async playIntroVoice() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* ignore */ }
+    this.unlock();
+    if (this.introPlaying) return this.introBuffer ? this.introBuffer.duration : 1.65;
+    const level = this._introLevel();
+    if (this.ctx && this.ctx.state !== 'running') {
+      try { await this.ctx.resume(); } catch (e) { /* autoplay blocked */ }
+    }
+    if (this.ctx && this.ctx.state === 'running') {
+      try {
+        const buf = await this._introBuf();
+        if (buf && this.ctx.state === 'running') {
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          this.introGain.gain.setValueAtTime(level, this.ctx.currentTime);
+          src.connect(this.introGain);
+          this.introPlaying = true;
+          this.introSource = src;
+          src.onended = () => { this.introPlaying = false; this.introSource = null; };
+          src.start();
+          return buf.duration;
+        }
+      } catch (e) { /* fall through to the media element */ }
+    }
+    try {
+      const el = this._introElement();
+      el.volume = Math.max(0, Math.min(1, level));
+      el.currentTime = 0;
+      const p = el.play();
+      if (p && p.then) await p;
+      this.introPlaying = true;
+      el.onended = () => { this.introPlaying = false; };
+      return Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 1.65;
+    } catch (e) {
+      return 0;
+    }
   }
 
   setMusicVolume(pct) {
